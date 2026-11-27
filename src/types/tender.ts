@@ -1,3 +1,5 @@
+export type AppTab = 'requestor' | 'tenderer';
+
 export type ContractType = 'Term Contract' | 'Ad-hoc Works';
 
 export type BusinessUnit = '' | 'HBG' | 'RBG' | 'SLG' | 'CED' | 'Other';
@@ -114,7 +116,7 @@ export interface TenderOverview {
 }
 
 export interface ContractTerms {
-  // Clause 5.1
+  // Clause 5.1 (collated with Schedule of Works)
   clause5_1_scopeSummary: string;
   clause5_1_serviceFrequency: string;
   // Clause 5.2
@@ -319,14 +321,11 @@ export interface TenderDraftFile {
 }
 
 export type SectionId =
-  | 'overview'
-  | 'contract-terms'
-  | 'purchase-requisition'
-  | 'schedule-of-works'
-  | 'technical-schedules'
-  | 'declarations'
-  | 'attachments'
-  | 'review';
+  | 'basics'
+  | 'scope-schedule'
+  | 'terms-schedules'
+  | 'budget-approvals'
+  | 'documents-export';
 
 export interface ValidationIssue {
   id: string;

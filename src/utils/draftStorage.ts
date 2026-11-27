@@ -211,6 +211,22 @@ export async function parseAndValidateDraftFile(
     },
   };
 
+  // Seamless migration for collated scope & frequency fields from older drafts
+  if (
+    !mergedForm.scheduleOfWorks.scopeDescription.trim() &&
+    mergedForm.contractTerms.clause5_1_scopeSummary.trim()
+  ) {
+    mergedForm.scheduleOfWorks.scopeDescription =
+      mergedForm.contractTerms.clause5_1_scopeSummary;
+  }
+  if (
+    !mergedForm.scheduleOfWorks.frequencyAndInterval.trim() &&
+    mergedForm.contractTerms.clause5_1_serviceFrequency.trim()
+  ) {
+    mergedForm.scheduleOfWorks.frequencyAndInterval =
+      mergedForm.contractTerms.clause5_1_serviceFrequency;
+  }
+
   // Validate contractType
   if (
     mergedForm.overview.contractType !== 'Term Contract' &&

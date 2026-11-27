@@ -5,6 +5,13 @@ import {
   GENERAL_TEMPLATE_NOTES,
   calculateContractDuration,
   formatBytes,
+  getEffectiveFrequency,
+  getEffectiveMaterialGroup,
+  getEffectiveProjectTitle,
+  getEffectiveScope,
+  getEffectiveShowroundContact,
+  getEffectiveShowroundMeetingPoint,
+  getEffectiveSiteAddress,
 } from '../schema/tenderSchema';
 import { sanitizeDownloadFilename, triggerLocalDownload } from './pdfAttachments';
 
@@ -82,7 +89,10 @@ function setNumericValue(
   cell.alignment = { vertical: 'top', horizontal: 'right' };
 }
 
-function estimateRowHeight(values: Array<string | number | Date | null | undefined>, colWidths: number[]): number {
+function estimateRowHeight(
+  values: Array<string | number | Date | null | undefined>,
+  colWidths: number[]
+): number {
   let maxLines = 1;
   for (let i = 0; i < values.length; i++) {
     const val = values[i];
@@ -104,7 +114,7 @@ function configurePrintSetup(
   orientation: 'landscape' | 'portrait' = 'landscape'
 ): void {
   sheet.pageSetup = {
-    paperSize: 9, // A4
+    paperSize: 9,
     orientation,
     fitToPage: true,
     fitToWidth: 1,
@@ -184,7 +194,11 @@ function styleDataRow(
       cell.fill = ZEBRA_FILL;
     }
     const v = cell.value;
-    vals.push(typeof v === 'object' && v !== null && 'formula' in v ? 'Calculated' : (v as string | number | Date | null));
+    vals.push(
+      typeof v === 'object' && v !== null && 'formula' in v
+        ? 'Calculated'
+        : (v as string | number | Date | null)
+    );
   }
   row.height = estimateRowHeight(vals, colWidths);
 }
@@ -205,6 +219,14 @@ export async function generateTenderWorkbookBuffer(
   const sow = data.scheduleOfWorks;
   const dec = data.declarations;
 
+  const effectiveScope = getEffectiveScope(data);
+  const effectiveFreq = getEffectiveFrequency(data);
+  const effectiveMaterialGroup = getEffectiveMaterialGroup(data);
+  const effectiveProjectTitle = getEffectiveProjectTitle(data);
+  const effectiveSiteAddress = getEffectiveSiteAddress(data);
+  const effectiveShowroundContact = getEffectiveShowroundContact(data);
+  const effectiveShowroundMeeting = getEffectiveShowroundMeetingPoint(data);
+
   const statusBanner = options.isDraft
     ? 'DRAFT TENDER REQUEST (Incomplete required fields) — For internal preparation only. NOT an approved contract.'
     : 'TENDER REQUEST (Request to Call for Tender) — For internal review & tender call. NOT an approved contract.';
@@ -223,7 +245,6 @@ export async function generateTenderWorkbookBuffer(
     statusBanner
   );
 
-  // Tender Overview block
   addSectionHeaderRow(s1, 5, '1. Tender Overview');
   const ovHeader = s1.addRow(['Ref', 'Field', 'Status / Type', 'Entered Value', 'Notes']);
   styleTableHeaderRow(ovHeader, 5);
@@ -232,12 +253,6 @@ export async function generateTenderWorkbookBuffer(
     ov.businessUnit === 'Other'
       ? `Other (${ov.businessUnitOther || 'unspecified'})`
       : ov.businessUnit || '[Not provided]';
-  const showroundContact = ov.showroundSameAsContact
-    ? `${ov.contactPerson || '[Not provided]'} (${ov.contactPhone || '-'})`
-    : `${ov.showroundContactPerson || '[Not provided]'}${ov.showroundContactPhone ? ` (${ov.showroundContactPhone})` : ''}`;
-  const showroundMeeting = ov.showroundSameAsSiteAddress
-    ? ov.serviceSiteAddress
-    : ov.showroundMeetingPoint;
 
   const ovRows: Array<[string, string, string, string, string]> = [
     ['OV-01', 'Name of Property', 'Required', ov.propertyName, ''],
@@ -245,23 +260,23 @@ export async function generateTenderWorkbookBuffer(
     ['OV-03', 'Contract Type', 'Selected', ov.contractType, ''],
     ['OV-04', 'Name of Employer', 'Required', ov.employerName, ''],
     ['OV-05', 'Business Unit', 'Required', buLabel, ''],
-    ['OV-06', 'Material Group', 'Required', ov.materialGroup, ''],
+    ['OV-06', 'Material Group', 'Optional', effectiveMaterialGroup, ''],
     ['OV-07', 'Primary Contact Person', 'Required', ov.contactPerson, ''],
     ['OV-08', 'Telephone Number', 'Required', ov.contactPhone, ''],
     ['OV-09', 'Email Address', 'Required', ov.contactEmail, ''],
-    ['OV-10', 'Service / Site Address', 'Required', ov.serviceSiteAddress, ''],
+    ['OV-10', 'Service / Site Address', 'Required', effectiveSiteAddress, ''],
     [
       'OV-11',
       'Site Showround Contact Person',
       ov.showroundSameAsContact ? 'Same as contact' : 'Custom',
-      showroundContact,
+      effectiveShowroundContact,
       '',
     ],
     [
       'OV-12',
       'Site Showround Meeting Point',
       ov.showroundSameAsSiteAddress ? 'Same as site' : 'Custom',
-      showroundMeeting,
+      effectiveShowroundMeeting,
       '',
     ],
   ];
@@ -309,9 +324,9 @@ export async function generateTenderWorkbookBuffer(
     (c) =>
       setLiteralText(
         c,
-        `${ct.clause5_1_scopeSummary || '[Not provided]'}\nService frequency: ${ct.clause5_1_serviceFrequency || '[Not provided]'}`
+        `${effectiveScope || '[Not provided]'}\nService frequency: ${effectiveFreq || '[Not provided]'}`
       ),
-    '',
+    'Collated from Schedule of Works',
     ctIdx++
   );
   addClauseRow(
@@ -623,7 +638,6 @@ export async function generateTenderWorkbookBuffer(
     ctIdx++
   );
 
-  // Template Procedural Notes
   addSectionHeaderRow(s1, 5, 'Template Procedural Notes (Internal Confirmation Required)');
   GENERAL_TEMPLATE_NOTES.forEach((note, idx) => {
     const r = s1.addRow([`Note ${idx + 1}`, note]);
@@ -633,13 +647,10 @@ export async function generateTenderWorkbookBuffer(
   });
 
   // PR Supporting Information
-  addSectionHeaderRow(s1, 5, '3. Purchase Requisition Supporting Information');
+  addSectionHeaderRow(s1, 5, '3. Purchase Requisition Supporting Information (INTERNAL ONLY)');
   const prHeader = s1.addRow(['Ref', 'PR Requirement', 'Status', 'Value / Details', 'Guidance']);
   styleTableHeaderRow(prHeader, 5);
 
-  const prMaterialGroup = pr.prMaterialGroupSameAsOverview
-    ? ov.materialGroup
-    : pr.prMaterialGroup;
   const buGuidanceNote =
     ov.businessUnit && BU_ENDORSEMENT_GUIDANCE[ov.businessUnit]
       ? `Template-based internal requirement (${BU_ENDORSEMENT_GUIDANCE[ov.businessUnit].label}): ${BU_ENDORSEMENT_GUIDANCE[ov.businessUnit].requirement} Verify internally.`
@@ -677,7 +688,12 @@ export async function generateTenderWorkbookBuffer(
       'PR-04',
       'Additional Budget Approval Status',
       pr.additionalBudgetApprovalStatus || '[Unselected]',
-      (c) => setLiteralText(c, pr.additionalBudgetExplanation, pr.additionalBudgetApprovalStatus || '[Not provided]'),
+      (c) =>
+        setLiteralText(
+          c,
+          pr.additionalBudgetExplanation,
+          pr.additionalBudgetApprovalStatus || '[Not provided]'
+        ),
       '',
     ],
     [
@@ -690,8 +706,8 @@ export async function generateTenderWorkbookBuffer(
     [
       'PR-06',
       'Material Group',
-      pr.prMaterialGroupSameAsOverview ? 'Synced from Overview' : 'Override',
-      (c) => setLiteralText(c, prMaterialGroup, '[Not provided]'),
+      'Synced from Overview',
+      (c) => setLiteralText(c, effectiveMaterialGroup, '[Not provided]'),
       '',
     ],
   ];
@@ -703,9 +719,14 @@ export async function generateTenderWorkbookBuffer(
     styleDataRow(r, 5, s1Cols, idx % 2 === 1);
   });
 
-  // Reference Quotations subtable
-  addSectionHeaderRow(s1, 5, 'Reference Quotations');
-  const qHeader = s1.addRow(['Vendor Name', 'Quotation Ref', 'Quotation Date', 'Amount (incl. Currency)', 'Remarks']);
+  addSectionHeaderRow(s1, 5, 'Reference Quotations (INTERNAL ONLY)');
+  const qHeader = s1.addRow([
+    'Vendor Name',
+    'Quotation Ref',
+    'Quotation Date',
+    'Amount (incl. Currency)',
+    'Remarks',
+  ]);
   styleTableHeaderRow(qHeader, 5);
   if (pr.referenceQuotations.length === 0) {
     const emptyQ = s1.addRow(['No reference quotations recorded.']);
@@ -723,12 +744,23 @@ export async function generateTenderWorkbookBuffer(
     });
   }
 
-  // Requestor confirmation summary
   addSectionHeaderRow(s1, 5, 'Requestor Confirmation (Internal Preparation)');
   const reqRows: Array<[string, string, string]> = [
-    ['REQ-01', 'Requestor Name & Designation', `${dec.requestorName || '[Not provided]'}${dec.requestorDesignation ? ` (${dec.requestorDesignation})` : ''}`],
-    ['REQ-02', 'Scope & Schedules Complete Confirmation', dec.requestorConfirmedScopeComplete ? 'Confirmed' : 'Not confirmed'],
-    ['REQ-03', 'Budget & Endorsements Confirmation', dec.requestorConfirmedBudgetAndApprovals ? 'Confirmed' : 'Not confirmed'],
+    [
+      'REQ-01',
+      'Requestor Name & Designation',
+      `${dec.requestorName || '[Not provided]'}${dec.requestorDesignation ? ` (${dec.requestorDesignation})` : ''}`,
+    ],
+    [
+      'REQ-02',
+      'Scope & Schedules Complete Confirmation',
+      dec.requestorConfirmedScopeComplete ? 'Confirmed' : 'Not confirmed',
+    ],
+    [
+      'REQ-03',
+      'Budget & Endorsements Confirmation',
+      dec.requestorConfirmedBudgetAndApprovals ? 'Confirmed' : 'Not confirmed',
+    ],
     ['REQ-04', 'Confirmation Date', dec.requestorConfirmationDate || '[Not provided]'],
   ];
   reqRows.forEach((rr, idx) => {
@@ -758,17 +790,20 @@ export async function generateTenderWorkbookBuffer(
       : statusBanner
   );
 
-  const sowProjectTitle = sow.projectTitleSameAsOverview ? ov.tenderSubject : sow.projectTitle;
-  const sowSiteAddress = sow.siteAddressSameAsOverview ? ov.serviceSiteAddress : sow.siteAddress;
-  const sowContactPerson = sow.contactSameAsOverview ? ov.contactPerson : sow.contactPerson;
-  const sowContactPhone = sow.contactSameAsOverview ? ov.contactPhone : sow.contactNumber;
   const durationInfo = calculateContractDuration(
     ct.clause5_2_commencementDate,
     ct.clause5_2_completionDate
   );
 
   addSectionHeaderRow(s2, 6, 'Sections A - C: Project, Contract Period & Manpower Deployment');
-  const s2InfoHeader = s2.addRow(['Section', 'Field', 'Value / Date / Details', '', '', 'Convention / Notes']);
+  const s2InfoHeader = s2.addRow([
+    'Section',
+    'Field',
+    'Value / Date / Details',
+    '',
+    '',
+    'Convention / Notes',
+  ]);
   s2.mergeCells(s2InfoHeader.number, 3, s2InfoHeader.number, 5);
   styleTableHeaderRow(s2InfoHeader, 6);
 
@@ -788,8 +823,8 @@ export async function generateTenderWorkbookBuffer(
   };
 
   let s2Idx = 0;
-  addSowField('A', 'Project Title', (c) => setLiteralText(c, sowProjectTitle, '[Not provided]'), '', s2Idx++);
-  addSowField('A', 'Site Address', (c) => setLiteralText(c, sowSiteAddress, '[Not provided]'), '', s2Idx++);
+  addSowField('A', 'Project Title', (c) => setLiteralText(c, effectiveProjectTitle, '[Not provided]'), '', s2Idx++);
+  addSowField('A', 'Site Address', (c) => setLiteralText(c, effectiveSiteAddress, '[Not provided]'), '', s2Idx++);
   const startRowNum = addSowField(
     'B',
     'Contract Commencement Date (Clause 5.2)',
@@ -805,7 +840,6 @@ export async function generateTenderWorkbookBuffer(
     s2Idx++
   );
 
-  // Calculated inclusive days formula
   const durRow = s2.addRow(['B', 'Contract Duration (Inclusive Calendar Days)', '', '', '', '']);
   s2.mergeCells(durRow.number, 3, durRow.number, 5);
   if (ct.clause5_2_commencementDate && ct.clause5_2_completionDate) {
@@ -832,14 +866,13 @@ export async function generateTenderWorkbookBuffer(
     'Not inferred automatically from dates',
     s2Idx++
   );
-  addSowField('C', 'Service Frequency & Interval', (c) => setLiteralText(c, sow.frequencyAndInterval, '[Not provided]'), '', s2Idx++);
+  addSowField('C', 'Service Frequency & Interval', (c) => setLiteralText(c, effectiveFreq, '[Not provided]'), '', s2Idx++);
   addSowField('C', 'Minimum Manpower & Roles', (c) => setLiteralText(c, sow.minManpowerAndRoles, '[Not provided]'), '', s2Idx++);
   addSowField('C', 'Working Days & Hours', (c) => setLiteralText(c, sow.workingDaysAndHours, '[Not provided]'), '', s2Idx++);
   addSowField('C', 'Additional Deployment Requirements', (c) => setLiteralText(c, sow.additionalDeploymentReqs, 'None'), '', s2Idx++);
 
-  // Section D: Scope of Work
   addSectionHeaderRow(s2, 6, 'Section D: Scope of Work & Appendix References');
-  addSowField('D', 'Scope Description', (c) => setLiteralText(c, sow.scopeDescription, '[Not provided]'), '', 0);
+  addSowField('D', 'Scope Description', (c) => setLiteralText(c, effectiveScope, '[Not provided]'), '', 0);
   const linkedScopeNames = attachments
     .filter((a) => sow.appendixAttachmentIds.includes(a.id))
     .map((a) => `${a.filename} (${a.category})`)
@@ -872,7 +905,6 @@ export async function generateTenderWorkbookBuffer(
     });
   }
 
-  // Section E: Schedule of Rates
   addSectionHeaderRow(s2, 6, 'Section E: Schedule of Rates (SOR)');
   addSowField(
     'E',
@@ -881,7 +913,7 @@ export async function generateTenderWorkbookBuffer(
       setLiteralText(
         c,
         sow.sorApplicable === 'Not applicable'
-          ? `Not applicable - ${sow.sorNaReason || '[No reason stated]'}`
+          ? `Not applicable${sow.sorNaReason ? ` - ${sow.sorNaReason}` : ''}`
           : sow.sorApplicable || '[Unselected]'
       ),
     sow.sorValidityPeriod ? `Validity: ${sow.sorValidityPeriod}` : '',
@@ -930,12 +962,11 @@ export async function generateTenderWorkbookBuffer(
     }
   }
 
-  // Sections F & G
   addSectionHeaderRow(s2, 6, 'Sections F & G: Contact Person & Declarations');
   addSowField(
     'F',
     'Contact Person & Number',
-    (c) => setLiteralText(c, `${sowContactPerson || '[Not provided]'} | ${sowContactPhone || '[Not provided]'}`),
+    (c) => setLiteralText(c, `${ov.contactPerson || '[Not provided]'} | ${ov.contactPhone || '[Not provided]'}`),
     '',
     0
   );
@@ -1025,7 +1056,7 @@ export async function generateTenderWorkbookBuffer(
   } else if (data.adhocSpecifications.notApplicable) {
     const naRow = s3.addRow([
       'Status',
-      `N.A. — ${data.adhocSpecifications.naReason || '[No explanation provided]'}`,
+      `N.A.${data.adhocSpecifications.naReason ? ` — ${data.adhocSpecifications.naReason}` : ''}`,
     ]);
     s3.mergeCells(naRow.number, 2, naRow.number, 5);
     styleDataRow(naRow, 5, s3Cols, false);
@@ -1066,7 +1097,7 @@ export async function generateTenderWorkbookBuffer(
     s4,
     8,
     'ATTACHMENT REGISTER (METADATA ONLY)',
-    'Note: This Excel workbook lists attachment filenames, categories and appendix references as text only. Use "Download Form + Selected Appendices PDF" in Tender Request Builder to produce the combined PDF containing appendix pages.'
+    'Note: This Excel workbook lists attachment filenames, categories and appendix references as text only. Use PDF export to produce the combined PDF containing appendix pages.'
   );
 
   s4.addRow([]);

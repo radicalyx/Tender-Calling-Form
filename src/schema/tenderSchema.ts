@@ -1,6 +1,9 @@
 import {
+  AttachmentCategory,
   BusinessUnit,
+  INTERNAL_EXCLUDED_BY_DEFAULT_CATEGORIES,
   InsuranceEntry,
+  LocalPdfAttachment,
   ReferenceQuotationEntry,
   ScheduleOfRatesRow,
   ScopeItemEntry,
@@ -19,7 +22,7 @@ export function createId(): string {
 export const GENERAL_TEMPLATE_NOTES: string[] = [
   'Submit tender requests four (4) months before contract commencement, subject to scope and complexity.',
   'For urgent works requiring award within one (1) month, provide three (3) reference quotations.',
-  'Preserve and review Clause 33 renewal-notice wording carefully before issuance; do not rely on unverified template wording as legal advice.',
+  'Preserve and review Clause 33 renewal-notice wording carefully before issuance; confirm with Legal / Procurement.',
 ];
 
 export const BU_ENDORSEMENT_GUIDANCE: Record<
@@ -49,6 +52,28 @@ export const BU_ENDORSEMENT_GUIDANCE: Record<
 };
 
 export const CURRENCY_OPTIONS = ['SGD', 'USD', 'MYR', 'EUR', 'GBP', 'AUD'] as const;
+
+export const INSURANCE_PRESETS: Array<{
+  type: string;
+  coverageAmount: string;
+  remarks: string;
+}> = [
+  {
+    type: 'Public Liability Insurance',
+    coverageAmount: '2000000',
+    remarks: 'Any one occurrence, unlimited for contract period',
+  },
+  {
+    type: 'Work Injury Compensation (WICA)',
+    coverageAmount: '',
+    remarks: 'In accordance with statutory requirements',
+  },
+  {
+    type: "Contractors' All Risks (CAR)",
+    coverageAmount: '',
+    remarks: 'Full contract value plus principal-supplied materials',
+  },
+];
 
 export const DEFAULT_MACHINERY_DECLARATION =
   'The Tenderer confirms that all necessary machinery, tools, ladders/scaffolding, test instruments, personal protective equipment and consumables required to execute the works are included in the tender offer.';
@@ -163,10 +188,10 @@ export function createInitialFormData(): TenderFormData {
       contactPhone: '',
       contactEmail: '',
       serviceSiteAddress: '',
-      showroundSameAsContact: false,
+      showroundSameAsContact: true,
       showroundContactPerson: '',
       showroundContactPhone: '',
-      showroundSameAsSiteAddress: false,
+      showroundSameAsSiteAddress: true,
       showroundMeetingPoint: '',
     },
     contractTerms: {
@@ -176,49 +201,49 @@ export function createInitialFormData(): TenderFormData {
       clause5_2_completionDate: '',
       clause6_3_bizSafeRequired: '',
       clause6_3_details: '',
-      clause7_1_notApplicable: false,
+      clause7_1_notApplicable: true,
       clause7_1_deadlineValue: '',
       clause7_1_deadlineUnit: 'days',
       clause7_1_details: '',
-      clause10_1_notApplicable: false,
+      clause10_1_notApplicable: true,
       clause10_1_warranties: '',
       clause10_1_naReason: '',
-      clause12_1_notApplicable: false,
+      clause12_1_notApplicable: true,
       clause12_1_noticeRequirements: '',
       clause12_1_naReason: '',
-      clause12_2_4_notApplicable: false,
+      clause12_2_4_notApplicable: true,
       clause12_2_4_overheadProfitPct: '',
       clause12_2_4_naReason: '',
       clause13_1_paymentType: '',
       clause13_1_frequencyDetails: '',
-      clause13_2_notApplicable: false,
+      clause13_2_notApplicable: true,
       clause13_2_retentionRatePct: '',
       clause13_2_naReason: '',
       clause13_7_sopApplicable: '',
       clause13_7_details: '',
-      clause14_notApplicable: false,
+      clause14_notApplicable: true,
       clause14_controlOfSite: '',
       clause14_naReason: '',
-      clause17_notApplicable: false,
+      clause17_notApplicable: true,
       clause17_completionCertificate: '',
       clause17_naReason: '',
       clause18_maintenanceApplicable: '',
       clause18_details: '',
       clause18_1_durationValue: '',
       clause18_1_durationUnit: 'months',
-      clause19_notApplicable: false,
+      clause19_notApplicable: true,
       clause19_durationValue: '',
       clause19_durationUnit: 'months',
       clause19_details: '',
-      clause20_1_notApplicable: false,
+      clause20_1_notApplicable: true,
       clause20_1_quantumBasis: 'percentage',
       clause20_1_quantumValue: '',
       clause20_1_currency: 'SGD',
       clause20_1_naReason: '',
-      clause20_3_notApplicable: false,
+      clause20_3_notApplicable: true,
       clause20_3_duration: '',
       clause20_3_naReason: '',
-      clause21_1_notApplicable: false,
+      clause21_1_notApplicable: true,
       clause21_1_amount: '',
       clause21_1_currency: 'SGD',
       clause21_1_basis: '',
@@ -267,7 +292,7 @@ export function createInitialFormData(): TenderFormData {
       scopeItems: [],
       appendixAttachmentIds: [],
       scopeAppendixNotes: '',
-      sorApplicable: '',
+      sorApplicable: 'Not applicable',
       sorNaReason: '',
       sorValidityPeriod: '',
       sorRows: [],
@@ -296,13 +321,85 @@ export function createInitialFormData(): TenderFormData {
   };
 }
 
-export function createEmptyInsurance(): InsuranceEntry {
+/**
+ * Single-source-of-truth helpers preventing double entry across
+ * Overview, Contract Terms (Cl. 5.1), PR Info, and Schedule of Works.
+ */
+export function getEffectiveScope(data: TenderFormData): string {
+  return (
+    data.scheduleOfWorks.scopeDescription.trim() ||
+    data.contractTerms.clause5_1_scopeSummary.trim()
+  );
+}
+
+export function getEffectiveFrequency(data: TenderFormData): string {
+  return (
+    data.scheduleOfWorks.frequencyAndInterval.trim() ||
+    data.contractTerms.clause5_1_serviceFrequency.trim()
+  );
+}
+
+export function getEffectiveProjectTitle(data: TenderFormData): string {
+  return data.scheduleOfWorks.projectTitleSameAsOverview
+    ? data.overview.tenderSubject
+    : data.scheduleOfWorks.projectTitle || data.overview.tenderSubject;
+}
+
+export function getEffectiveSiteAddress(data: TenderFormData): string {
+  return data.scheduleOfWorks.siteAddressSameAsOverview
+    ? data.overview.serviceSiteAddress
+    : data.scheduleOfWorks.siteAddress || data.overview.serviceSiteAddress;
+}
+
+export function getEffectiveMaterialGroup(data: TenderFormData): string {
+  return data.purchaseRequisition.prMaterialGroupSameAsOverview
+    ? data.overview.materialGroup
+    : data.purchaseRequisition.prMaterialGroup || data.overview.materialGroup;
+}
+
+export function getEffectiveShowroundContact(data: TenderFormData): string {
+  const ov = data.overview;
+  if (ov.showroundSameAsContact) {
+    if (!ov.contactPerson && !ov.contactPhone) return '';
+    return `${ov.contactPerson || 'Primary Contact'}${ov.contactPhone ? ` (${ov.contactPhone})` : ''}`;
+  }
+  return `${ov.showroundContactPerson || ''}${ov.showroundContactPhone ? ` (${ov.showroundContactPhone})` : ''}`.trim();
+}
+
+export function getEffectiveShowroundMeetingPoint(data: TenderFormData): string {
+  const ov = data.overview;
+  return ov.showroundSameAsSiteAddress
+    ? ov.serviceSiteAddress
+    : ov.showroundMeetingPoint;
+}
+
+export function isConfidentialAttachmentCategory(category: AttachmentCategory): boolean {
+  return INTERNAL_EXCLUDED_BY_DEFAULT_CATEGORIES.includes(category);
+}
+
+/**
+ * Returns ONLY non-confidential attachments suitable for external Tenderers.
+ * Strictly excludes Reference Quotations, Approvals, and any document excluded
+ * from the tender package.
+ */
+export function getTendererVisibleAttachments(
+  attachments: LocalPdfAttachment[]
+): LocalPdfAttachment[] {
+  return attachments.filter(
+    (att) =>
+      !isConfidentialAttachmentCategory(att.category) && att.includeInCombinedPdf
+  );
+}
+
+export function createEmptyInsurance(
+  preset?: Partial<Pick<InsuranceEntry, 'type' | 'coverageAmount' | 'remarks'>>
+): InsuranceEntry {
   return {
     id: createId(),
-    type: '',
-    coverageAmount: '',
+    type: preset?.type || '',
+    coverageAmount: preset?.coverageAmount || '',
     currency: 'SGD',
-    remarks: '',
+    remarks: preset?.remarks || '',
   };
 }
 
@@ -373,7 +470,7 @@ export function calculateContractDuration(
       inclusiveDays: null,
       approxMonths: null,
       approxYears: null,
-      formatted: 'Enter Clause 5.2 commencement and completion dates to calculate duration.',
+      formatted: 'Enter start and end dates to calculate duration.',
       conventionNote,
     };
   }
@@ -398,7 +495,7 @@ export function calculateContractDuration(
       inclusiveDays: null,
       approxMonths: null,
       approxYears: null,
-      formatted: 'Completion date is earlier than commencement date.',
+      formatted: 'End date is earlier than start date.',
       conventionNote,
     };
   }
@@ -412,7 +509,7 @@ export function calculateContractDuration(
     inclusiveDays,
     approxMonths,
     approxYears,
-    formatted: `${inclusiveDays.toLocaleString()} calendar days (approx. ${approxMonths} months / ${approxYears} years)`,
+    formatted: `${inclusiveDays.toLocaleString()} days (approx. ${approxMonths} months / ${approxYears} yrs)`,
     conventionNote,
   };
 }
